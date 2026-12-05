@@ -28,7 +28,7 @@
   button.warn{background:#fff;border-color:var(--ng);color:var(--ng)}
   button.on{background:var(--ink);border-color:var(--ink);color:#fff}
   button:disabled{opacity:.45;cursor:not-allowed}
-  input,textarea{font:inherit;padding:10px;border:1px solid var(--line);
+  input,textarea,select{font:inherit;padding:10px;border:1px solid var(--line);
                  border-radius:10px;background:#fff;width:100%}
   label{font-size:13px;color:var(--sub)}
   .muted{color:var(--sub);font-size:13px}
@@ -57,6 +57,22 @@
        padding:8px;border-radius:8px;border:1px solid var(--line)}
   .optrow{display:grid;grid-template-columns:1.1fr 1.4fr 1.4fr auto;gap:8px;margin-bottom:8px}
   @media(max-width:700px){.optrow{grid-template-columns:1fr}}
+  .choice.right{border-color:var(--ok);background:#eafaf3}
+  .qtext{font-size:26px;font-weight:800;margin:10px 0 18px}
+  .qchoices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:700px){.qchoices{grid-template-columns:1fr}}
+  .qc{border:2px solid var(--line);border-radius:12px;padding:14px;font-size:19px;background:#fff}
+  .qc.right{border-color:var(--ok);background:#eafaf3;font-weight:800}
+  .exp{margin-top:14px;background:#f6f8fd;border-radius:10px;padding:12px}
+  ol.rank{list-style:none;padding:0;margin:10px 0 0;counter-reset:r}
+  ol.rank li{counter-increment:r;display:flex;align-items:center;gap:8px;
+             border-bottom:1px solid var(--line);padding:8px 4px;font-size:17px}
+  ol.rank li::before{content:counter(r) "位";width:46px;color:var(--sub);font-size:13px}
+  ol.rank li span{flex:1}
+  ol.rank li:first-child{font-weight:800;color:var(--accent)}
+  .qrow{display:grid;grid-template-columns:120px 1fr auto;gap:8px;align-items:center;
+        border-bottom:1px solid var(--line);padding:6px 0;font-size:14px}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 </style>
 </head>
 <body>
@@ -151,6 +167,74 @@
         </div>
       </div>
 
+      <!-- モード2：早押しクイズ（準備） -->
+      <div class="card hide" id="quizPrep">
+        <h2>モード2：早押しクイズ の準備</h2>
+        <div class="row">
+          <label>問題CSVを読み込む</label>
+          <input type="file" id="csvFile" accept=".csv" class="grow">
+          <button id="csvExport">問題をCSVで書き出し</button>
+        </div>
+        <p class="muted">列の順番：カテゴリ,問題,選択肢1,選択肢2,選択肢3,選択肢4,正解(1〜4),解説,出典／1行目は見出し／文字コードはUTF-8</p>
+        <div id="qStat" class="muted">読み込み中…</div>
+        <div class="row" style="margin-top:14px">
+          <label>カテゴリ</label><select id="quizCat"></select>
+          <label>出題数</label>
+          <select id="quizCount">
+            <option value="5">5問</option>
+            <option value="8">8問</option>
+            <option value="0">全部</option>
+          </select>
+          <div class="grow"></div>
+          <button class="primary" id="startQuiz">クイズを開始</button>
+        </div>
+        <details style="margin-top:16px">
+          <summary>問題を1問ずつ追加・修正する</summary>
+          <div style="margin-top:12px">
+            <div class="row">
+              <input id="qfCat" placeholder="カテゴリ" style="max-width:220px">
+              <input id="qfBody" class="grow" placeholder="問題文">
+            </div>
+            <div class="g2" style="margin-top:8px">
+              <input id="qf1" placeholder="選択肢1"><input id="qf2" placeholder="選択肢2">
+              <input id="qf3" placeholder="選択肢3"><input id="qf4" placeholder="選択肢4">
+            </div>
+            <div class="row" style="margin-top:8px">
+              <label>正解</label>
+              <select id="qfCorrect">
+                <option value="1">1</option><option value="2">2</option>
+                <option value="3">3</option><option value="4">4</option>
+              </select>
+              <input id="qfExp" class="grow" placeholder="解説（省略可）">
+              <input id="qfSrc" placeholder="出典（省略可）" style="max-width:200px">
+            </div>
+            <div class="row" style="margin-top:8px">
+              <span class="muted" id="qfMode">新しい問題として追加します</span>
+              <div class="grow"></div>
+              <button id="qfClear">入力をクリア</button>
+              <button class="primary" id="qfSave">保存</button>
+            </div>
+            <div id="qTable" style="margin-top:12px"></div>
+          </div>
+        </details>
+      </div>
+
+      <!-- モード2：出題中・正解発表・最終結果 -->
+      <div class="card hide" id="quizLive">
+        <div class="row">
+          <h2 class="grow" id="qHead"></h2>
+          <span class="pill" id="qCat"></span>
+        </div>
+        <div id="qBody"></div>
+        <div class="row" style="margin-top:14px">
+          <span class="muted" id="qCount"></span>
+          <div class="grow"></div>
+          <button class="primary" id="btnReveal">正解を見る</button>
+          <button class="primary hide" id="btnNext">次の問題へ</button>
+          <button class="hide" id="btnQuizEnd">クイズを終える</button>
+        </div>
+      </div>
+
       <div class="card hide" id="hostTodo">
         <h2 id="todoTitle"></h2>
         <p class="muted">このモードはこのあと作ります。</p>
@@ -200,6 +284,7 @@ const LS_TOKEN  = "ev_host_token";
 
 let db = null;
 let room = null, players = [], options = [], votes = [];
+let curQ = null, quizAns = [], qList = [], qListRev = -1;
 let me = null;        // 参加者 {id, nickname}
 let hostToken = "";
 
@@ -280,18 +365,32 @@ function listen(){
 function queue(){ clearTimeout(timer); timer = setTimeout(refresh, 120); }
 
 async function refresh(){
-  const [r, p, o, v] = await Promise.all([
+  const [r, p, o, v, a] = await Promise.all([
     db.from("rooms").select("*").eq("id",1).maybeSingle(),
     db.from("players").select("*").order("created_at",{ascending:true}),
     db.from("poll_options").select("*").order("sort_order",{ascending:true}),
-    db.from("poll_votes").select("*")
+    db.from("poll_votes").select("*"),
+    db.from("quiz_answers").select("*")
   ]);
   if(r.error){ showErr("読み込みに失敗：" + r.error.message); return; }
   room    = r.data;
   players = p.data || [];
   options = o.data || [];
   votes   = v.data || [];
+  quizAns = a.data || [];          // 正解発表の前は、ルールにより空で返る
   if(!room){ showErr("roomsの1行目がありません。SQLを実行しましたか？"); return; }
+
+  // いま出ている問題（正解は発表後しか入っていない）
+  curQ = null;
+  if(room.mode === "quiz" && room.quiz_question_id){
+    const { data } = await db.rpc("get_current_question");
+    curQ = (data && data[0]) || null;
+  }
+  // 司会が準備画面にいるときだけ、問題一覧を取り直す
+  if(IS_HOST && room.mode === "quiz" && room.phase === "idle" && qListRev !== room.rev){
+    qListRev = room.rev;
+    await loadQuestions();
+  }
   render();
 }
 
@@ -318,8 +417,8 @@ function renderHost(){
   const hasOpts = curOptions().length > 0;
   $("pollSetup").classList.toggle("hide", !(room.mode === "wait" || (inPoll && !hasOpts)));
   $("pollLive").classList.toggle("hide",  !(inPoll && hasOpts));
-  $("hostTodo").classList.toggle("hide", !(room.mode === "quiz" || room.mode === "amida"));
-  if(room.mode === "quiz")  $("todoTitle").textContent = "モード2：早押しクイズ";
+  renderQuizHost();
+  $("hostTodo").classList.toggle("hide", room.mode !== "amida");
   if(room.mode === "amida") $("todoTitle").textContent = "モード3：あみだくじ";
 
   if(inPoll && hasOpts){
@@ -376,7 +475,9 @@ function renderGuest(){
       if(ev.target.tagName === "A") return;      // リンクを押したときは投票しない
       rpc("cast_vote", { p_player_id: me.id, p_option_id: Number(b.dataset.opt) });
     });
-  }else if(room.mode === "quiz" || room.mode === "amida"){
+  }else if(room.mode === "quiz"){
+    renderQuizGuest(body);
+  }else if(room.mode === "amida"){
     body.innerHTML = `<div class="card"><h2>準備中</h2>
       <p class="muted">このモードはこのあと作ります。</p></div>`;
   }else{
@@ -440,6 +541,225 @@ $("resetAll").onclick = () => {
   if(confirm("参加者・票・点数をすべて消します。本番前の掃除用です。よろしいですか？"))
     hostRpc("host_reset_all");
 };
+
+/* ===================== モード2：早押しクイズ ===================== */
+const MARK = ["①","②","③","④"];
+let editingId = null;
+
+/* --- 問題の管理（司会だけ） --- */
+async function loadQuestions(){
+  if(!hostToken) return;
+  const { data, error } = await db.rpc("host_list_questions", { p_token: hostToken });
+  if(error){ showErr(error.message); return; }
+  qList = data || [];
+  drawQuizPrep();
+}
+
+function drawQuizPrep(){
+  const cats = [...new Set(qList.map(q => q.category || "（カテゴリなし）"))];
+  $("qStat").textContent = qList.length
+    ? `問題は全部で ${qList.length} 問　（` +
+      cats.map(c => c + "：" + qList.filter(q => (q.category || "（カテゴリなし）") === c).length + "問").join(" / ") + "）"
+    : "まだ問題がありません。CSVを読み込むか、下のフォームで1問ずつ足してください。";
+
+  const sel = $("quizCat"), keep = sel.value;
+  sel.innerHTML = `<option value="">すべてのカテゴリ</option>` +
+    cats.map(c => `<option value="${esc(c === "（カテゴリなし）" ? "" : c)}">${esc(c)}</option>`).join("");
+  sel.value = keep;
+
+  $("qTable").innerHTML = qList.map(q => `
+    <div class="qrow">
+      <span class="muted">${esc(q.category)}</span>
+      <span>${esc(q.body)}</span>
+      <span><button data-edit="${q.id}">直す</button> <button data-delq="${q.id}">消す</button></span>
+    </div>`).join("");
+  $("qTable").querySelectorAll("[data-edit]").forEach(b =>
+    b.onclick = () => editQuestion(Number(b.dataset.edit)));
+  $("qTable").querySelectorAll("[data-delq]").forEach(b =>
+    b.onclick = async () => {
+      if(!confirm("この問題を消しますか？")) return;
+      await hostRpc("host_delete_question", { p_id: Number(b.dataset.delq) });
+      loadQuestions();
+    });
+}
+
+function editQuestion(id){
+  const q = qList.find(x => x.id === id); if(!q) return;
+  editingId = id;
+  $("qfCat").value = q.category; $("qfBody").value = q.body;
+  $("qf1").value = q.c1; $("qf2").value = q.c2; $("qf3").value = q.c3; $("qf4").value = q.c4;
+  $("qfCorrect").value = String(q.correct);
+  $("qfExp").value = q.explanation; $("qfSrc").value = q.source;
+  $("qfMode").textContent = "この問題を修正します：" + q.body.slice(0, 20);
+  $("qfBody").scrollIntoView({ behavior:"smooth", block:"center" });
+}
+
+function clearQForm(){
+  editingId = null;
+  ["qfCat","qfBody","qf1","qf2","qf3","qf4","qfExp","qfSrc"].forEach(i => $(i).value = "");
+  $("qfCorrect").value = "1";
+  $("qfMode").textContent = "新しい問題として追加します";
+}
+$("qfClear").onclick = clearQForm;
+
+$("qfSave").onclick = async () => {
+  if(!$("qfBody").value.trim()){ showErr("問題文を入れてください"); return; }
+  await hostRpc("host_upsert_question", {
+    p_id: editingId, p_category: $("qfCat").value, p_body: $("qfBody").value,
+    p_c1: $("qf1").value, p_c2: $("qf2").value, p_c3: $("qf3").value, p_c4: $("qf4").value,
+    p_correct: Number($("qfCorrect").value),
+    p_explanation: $("qfExp").value, p_source: $("qfSrc").value });
+  clearQForm();
+  loadQuestions();
+};
+
+/* --- CSVの読み込みと書き出し --- */
+function parseCsv(text){
+  text = text.replace(/^﻿/, "");            // BOM（先頭の見えない印）を外す
+  const rows = []; let row = [], cell = "", inQ = false;
+  for(let i = 0; i < text.length; i++){
+    const c = text[i];
+    if(inQ){
+      if(c === '"' && text[i+1] === '"'){ cell += '"'; i++; }
+      else if(c === '"'){ inQ = false; }
+      else cell += c;
+    }else{
+      if(c === '"') inQ = true;
+      else if(c === ","){ row.push(cell); cell = ""; }
+      else if(c === "\n"){ row.push(cell); rows.push(row); row = []; cell = ""; }
+      else if(c !== "\r") cell += c;
+    }
+  }
+  if(cell !== "" || row.length){ row.push(cell); rows.push(row); }
+  return rows;
+}
+
+$("csvFile").onchange = async (e) => {
+  const f = e.target.files[0]; if(!f) return;
+  const text = await f.text();
+  if(text.includes("�")){
+    showErr("文字化けしています。Excelなら「CSV UTF-8（コンマ区切り）」で保存し直してください。");
+    e.target.value = ""; return;
+  }
+  const rows = parseCsv(text).filter(r => r.length >= 7 && r.join("").trim() !== "");
+  rows.shift();                                   // 1行目は見出し
+  const items = rows.map(r => ({
+    category: r[0], body: r[1], c1: r[2], c2: r[3], c3: r[4], c4: r[5],
+    correct: Number(r[6]) || 1, explanation: r[7] || "", source: r[8] || "" }));
+  if(!items.length){ showErr("読み取れる行がありませんでした"); e.target.value = ""; return; }
+  const n = await hostRpc("host_add_questions", { p_rows: items });
+  alert(n + "問を追加しました");
+  e.target.value = "";
+  loadQuestions();
+};
+
+$("csvExport").onclick = () => {
+  const head = "カテゴリ,問題,選択肢1,選択肢2,選択肢3,選択肢4,正解,解説,出典";
+  const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  const body = qList.map(x =>
+    [x.category,x.body,x.c1,x.c2,x.c3,x.c4,x.correct,x.explanation,x.source].map(q).join(",")).join("\r\n");
+  const blob = new Blob(["﻿" + head + "\r\n" + body], { type:"text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "クイズ問題_" + new Date().toISOString().slice(0,10) + ".csv";
+  a.click();
+};
+
+/* --- ランキング --- */
+function rankHtml(limit){
+  return `<ol class="rank">` + [...players].sort((a,b) => b.score - a.score)
+    .slice(0, limit || 99)
+    .map(p => `<li><span>${esc(p.nickname)}</span><b>${p.score}点</b></li>`).join("") + `</ol>`;
+}
+
+/* --- 司会のクイズ画面 --- */
+function renderQuizHost(){
+  const isQuiz = room.mode === "quiz";
+  $("quizPrep").classList.toggle("hide", !(isQuiz && room.phase === "idle"));
+  $("quizLive").classList.toggle("hide", !(isQuiz && room.phase !== "idle"));
+  if(!isQuiz || room.phase === "idle") return;
+
+  const reveal = room.phase === "reveal";
+  const final  = room.phase === "final";
+  $("btnReveal").classList.toggle("hide", room.phase !== "question");
+  $("btnNext").classList.toggle("hide", !reveal);
+  $("btnQuizEnd").classList.toggle("hide", !final);
+
+  if(final){
+    $("qHead").textContent = "最終結果";
+    $("qCat").textContent = "";
+    $("qCount").textContent = players.length + "人が参加";
+    $("qBody").innerHTML = rankHtml(0);
+    return;
+  }
+  if(!curQ){ $("qBody").innerHTML = '<p class="muted">問題を読み込んでいます…</p>'; return; }
+
+  const cs = [curQ.c1, curQ.c2, curQ.c3, curQ.c4];
+  $("qHead").textContent = `第${curQ.q_index + 1}問 / 全${curQ.q_total}問`;
+  $("qCat").textContent  = curQ.category || "";
+  $("qBody").innerHTML = `
+    <div class="qtext">${esc(curQ.body)}</div>
+    <div class="qchoices">${cs.map((c,i) =>
+      `<div class="qc ${reveal && curQ.correct === i+1 ? "right" : ""}">${MARK[i]} ${esc(c)}</div>`).join("")}</div>
+    ${reveal && curQ.explanation ? `<div class="exp"><b>解説</b><br>${esc(curQ.explanation)}</div>` : ""}
+    ${reveal ? `<h2 style="margin-top:18px">ここまでのランキング</h2>${rankHtml(5)}` : ""}`;
+  $("qCount").textContent = reveal
+    ? "正解した人：" + quizAns.filter(a => a.question_id === curQ.id && a.is_correct).length + "人"
+    : `${room.answer_count} / ${players.length} 人が回答`;
+}
+
+$("startQuiz").onclick = () => hostRpc("host_start_quiz",
+  { p_category: $("quizCat").value, p_count: Number($("quizCount").value) });
+$("btnReveal").onclick  = () => hostRpc("host_reveal");
+$("btnNext").onclick    = () => hostRpc("host_next_question");
+$("btnQuizEnd").onclick = () => hostRpc("host_quiz_end");
+
+/* --- 参加者のクイズ画面 --- */
+function renderQuizGuest(body){
+  if(room.phase === "final"){
+    const sorted = [...players].sort((a,b) => b.score - a.score);
+    const i = sorted.findIndex(p => p.id === me.id);
+    body.innerHTML = `<div class="card"><h2>最終結果</h2>
+      <p class="big">${i >= 0 ? (i+1) + "位" : "-"} ／ ${i >= 0 ? sorted[i].score : 0}点</p>
+      ${rankHtml(5)}</div>`;
+    return;
+  }
+  if(!curQ){
+    body.innerHTML = `<div class="card"><h2>待機中</h2>
+      <p class="muted">司会が問題を出すまで待ってください。</p></div>`;
+    return;
+  }
+  const saved  = Number(localStorage.getItem("ev_ans_" + curQ.id) || 0);
+  const mine   = quizAns.find(a => a.player_id === me.id && a.question_id === curQ.id);
+  const choice = mine ? mine.choice : saved;
+  const reveal = room.phase === "reveal";
+  const cs = [curQ.c1, curQ.c2, curQ.c3, curQ.c4];
+  const myScore = (players.find(p => p.id === me.id) || {}).score || 0;
+
+  body.innerHTML = `<div class="card">
+    <div class="muted">第${curQ.q_index + 1}問 / 全${curQ.q_total}問　${esc(curQ.category || "")}</div>
+    <h2>${esc(curQ.body)}</h2>
+    ${cs.map((c,i) => `
+      <button class="choice ${choice === i+1 ? "sel" : ""} ${reveal && curQ.correct === i+1 ? "right" : ""}"
+              data-ans="${i+1}" ${(choice || reveal) ? "disabled" : ""}>
+        <div class="t">${MARK[i]} ${esc(c)}${reveal && curQ.correct === i+1 ? "　◎正解" : ""}</div>
+      </button>`).join("")}
+    ${reveal
+      ? `<div class="exp">${choice === curQ.correct ? "<b>正解！</b>" : "<b>残念…</b>"}
+          ${curQ.explanation ? "<br>" + esc(curQ.explanation) : ""}
+          <br>いまの点数：<b>${myScore}点</b></div>`
+      : choice
+        ? `<p class="muted">${MARK[choice-1]} で回答しました。結果を待ってください。</p>`
+        : `<p class="muted">早く答えるほど高得点です。</p>`}
+  </div>`;
+
+  body.querySelectorAll("[data-ans]").forEach(b => b.onclick = async () => {
+    const n = Number(b.dataset.ans);
+    localStorage.setItem("ev_ans_" + curQ.id, String(n));
+    try{ await rpc("submit_quiz_answer", { p_player_id: me.id, p_choice: n }); }catch(e){}
+    refresh();
+  });
+}
 
 boot();
 </script>
