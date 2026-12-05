@@ -73,6 +73,8 @@
   .qrow{display:grid;grid-template-columns:120px 1fr auto;gap:8px;align-items:center;
         border-bottom:1px solid var(--line);padding:6px 0;font-size:14px}
   .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  canvas{display:block;max-width:100%;margin:8px auto}
+  textarea{resize:vertical}
 </style>
 </head>
 <body>
@@ -235,9 +237,32 @@
         </div>
       </div>
 
-      <div class="card hide" id="hostTodo">
-        <h2 id="todoTitle"></h2>
-        <p class="muted">このモードはこのあと作ります。</p>
+      <!-- モード3：あみだくじ -->
+      <div class="card hide" id="amidaPrep">
+        <h2>モード3：あみだくじ の準備</h2>
+        <p class="muted">いま参加している人が、そのまま上に並びます（<span id="amidaN">0</span>人）。</p>
+        <label>下に並べる結果（1行に1つ。人数より少なければ、残りは自動で「はずれ」になります）</label>
+        <textarea id="amidaResults" rows="4" placeholder="幹事
+次回の発表者"></textarea>
+        <div class="row" style="margin-top:10px">
+          <div class="grow"></div>
+          <button class="primary" id="amidaStart">あみだくじを作る</button>
+        </div>
+      </div>
+
+      <div class="card hide" id="amidaLive">
+        <div class="row">
+          <h2 class="grow">あみだくじ</h2>
+          <span class="pill" id="amidaStat"></span>
+        </div>
+        <canvas id="amidaCanvas"></canvas>
+        <div id="amidaList"></div>
+        <div class="row" style="margin-top:12px">
+          <div class="grow"></div>
+          <button class="primary" id="amidaNext">次の人の結果を見る</button>
+          <button id="amidaAll">全員まとめて見る</button>
+          <button id="amidaRedo">作り直す</button>
+        </div>
       </div>
     </div>
   </div>
@@ -285,6 +310,7 @@ const LS_TOKEN  = "ev_host_token";
 let db = null;
 let room = null, players = [], options = [], votes = [];
 let curQ = null, quizAns = [], qList = [], qListRev = -1;
+let amida = null, amidaShown = -1;
 let me = null;        // 参加者 {id, nickname}
 let hostToken = "";
 
@@ -365,12 +391,13 @@ function listen(){
 function queue(){ clearTimeout(timer); timer = setTimeout(refresh, 120); }
 
 async function refresh(){
-  const [r, p, o, v, a] = await Promise.all([
+  const [r, p, o, v, a, m] = await Promise.all([
     db.from("rooms").select("*").eq("id",1).maybeSingle(),
     db.from("players").select("*").order("created_at",{ascending:true}),
     db.from("poll_options").select("*").order("sort_order",{ascending:true}),
     db.from("poll_votes").select("*"),
-    db.from("quiz_answers").select("*")
+    db.from("quiz_answers").select("*"),
+    db.from("amida").select("*").eq("id",1).maybeSingle()
   ]);
   if(r.error){ showErr("読み込みに失敗：" + r.error.message); return; }
   room    = r.data;
@@ -378,6 +405,7 @@ async function refresh(){
   options = o.data || [];
   votes   = v.data || [];
   quizAns = a.data || [];          // 正解発表の前は、ルールにより空で返る
+  amida   = m.data || null;
   if(!room){ showErr("roomsの1行目がありません。SQLを実行しましたか？"); return; }
 
   // いま出ている問題（正解は発表後しか入っていない）
@@ -418,8 +446,7 @@ function renderHost(){
   $("pollSetup").classList.toggle("hide", !(room.mode === "wait" || (inPoll && !hasOpts)));
   $("pollLive").classList.toggle("hide",  !(inPoll && hasOpts));
   renderQuizHost();
-  $("hostTodo").classList.toggle("hide", room.mode !== "amida");
-  if(room.mode === "amida") $("todoTitle").textContent = "モード3：あみだくじ";
+  renderAmidaHost();
 
   if(inPoll && hasOpts){
     const opts = curOptions();
@@ -478,8 +505,7 @@ function renderGuest(){
   }else if(room.mode === "quiz"){
     renderQuizGuest(body);
   }else if(room.mode === "amida"){
-    body.innerHTML = `<div class="card"><h2>準備中</h2>
-      <p class="muted">このモードはこのあと作ります。</p></div>`;
+    renderAmidaGuest(body);
   }else{
     body.innerHTML = `<div class="card"><h2>待機中</h2>
       <p class="muted">司会の合図を待っています。この画面は開いたままにしてください。</p>
@@ -760,6 +786,151 @@ function renderQuizGuest(body){
     refresh();
   });
 }
+
+/* ===================== モード3：あみだくじ ===================== */
+let amidaKey = "", amidaAnim = null;
+
+// 何番目の人が、どこを通って下まで行くか（SQL側と同じたどり方）
+function amidaPath(a, i){
+  const n = a.names.length, w = n - 1, pts = [[i, 0]];
+  let pos = i;
+  for(let r = 1; r <= a.rows_n; r++){
+    if(pos <= w && a.ladder[(r-1)*w + pos - 1] === 1){
+      pts.push([pos, r]); pos++; pts.push([pos, r]);
+    }else if(pos > 1 && a.ladder[(r-1)*w + pos - 2] === 1){
+      pts.push([pos, r]); pos--; pts.push([pos, r]);
+    }
+  }
+  pts.push([pos, a.rows_n]);
+  return pts;
+}
+
+function paintAmida(cv, a, animIdx, prog){
+  const n = a.names.length, w = n - 1, rws = a.rows_n;
+  const box = cv.parentElement ? cv.parentElement.clientWidth : 600;
+  const W = Math.max(300, Math.min(1000, box - 4));
+  const rowH = n > 8 ? 16 : 20, top = 48, H = top + rws*rowH + 60;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W*dpr; cv.height = H*dpr;
+  cv.style.width = W + "px"; cv.style.height = H + "px";
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+
+  const pad = Math.max(24, Math.min(50, W/(n*3)));
+  const X = (i) => pad + (W - pad*2) * (n === 1 ? 0.5 : (i-1)/(n-1));
+  const Y = (r) => top + r*rowH;
+  const cut = (s, m) => (s || "").length > m ? (s || "").slice(0, m) + "…" : (s || "");
+  const fs = n > 8 ? 11 : 13;
+
+  // たて線
+  g.strokeStyle = "#c9d3e6"; g.lineWidth = 3; g.lineCap = "round";
+  for(let i = 1; i <= n; i++){
+    g.beginPath(); g.moveTo(X(i), Y(0)); g.lineTo(X(i), Y(rws)); g.stroke();
+  }
+  // よこ線
+  for(let r = 1; r <= rws; r++)
+    for(let c = 1; c <= w; c++)
+      if(a.ladder[(r-1)*w + c - 1] === 1){
+        g.beginPath(); g.moveTo(X(c), Y(r)); g.lineTo(X(c+1), Y(r)); g.stroke();
+      }
+  // 名前と結果
+  g.textAlign = "center"; g.fillStyle = "#1b2333"; g.font = "bold " + fs + "px sans-serif";
+  for(let i = 1; i <= n; i++) g.fillText(cut(a.names[i-1], 6), X(i), Y(0) - 12);
+  g.fillStyle = "#5c6880"; g.font = fs + "px sans-serif";
+  for(let i = 1; i <= n; i++) g.fillText(cut(a.results[i-1], 7), X(i), Y(rws) + 22);
+
+  // たどった線
+  const draw = (i, p) => {
+    const pts = amidaPath(a, i).map(([c, r]) => [X(c), Y(r)]);
+    let total = 0;
+    for(let k = 1; k < pts.length; k++)
+      total += Math.hypot(pts[k][0]-pts[k-1][0], pts[k][1]-pts[k-1][1]);
+    let want = total * p;
+    g.strokeStyle = `hsl(${(i*53) % 360} 75% 48%)`; g.lineWidth = 4;
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+    for(let k = 1; k < pts.length && want > 0; k++){
+      const dx = pts[k][0]-pts[k-1][0], dy = pts[k][1]-pts[k-1][1];
+      const len = Math.hypot(dx, dy);
+      if(len <= want){ g.lineTo(pts[k][0], pts[k][1]); want -= len; }
+      else{ g.lineTo(pts[k-1][0] + dx*(want/len), pts[k-1][1] + dy*(want/len)); want = 0; }
+    }
+    g.stroke();
+  };
+  const full = animIdx ? animIdx - 1 : a.revealed;
+  for(let i = 1; i <= full; i++) draw(i, 1);
+  if(animIdx) draw(animIdx, prog);
+}
+
+function renderAmidaCanvas(cv, a){
+  if(!a || !a.names.length) return;
+  if(a.created_at !== amidaKey){ amidaKey = a.created_at; amidaShown = 0; }
+  if(a.revealed > amidaShown){
+    amidaShown = a.revealed;
+    const idx = a.revealed;
+    let t0 = null;
+    if(amidaAnim) cancelAnimationFrame(amidaAnim);
+    const step = (ts) => {
+      if(t0 === null) t0 = ts;
+      const p = Math.min(1, (ts - t0) / 1800);
+      paintAmida(cv, a, idx, p);
+      if(p < 1) amidaAnim = requestAnimationFrame(step);
+    };
+    amidaAnim = requestAnimationFrame(step);
+  }else{
+    paintAmida(cv, a, 0, 1);
+  }
+}
+
+function amidaListHtml(a){
+  let h = "";
+  for(let i = 1; i <= a.revealed; i++){
+    h += `<div class="qrow"><span>${esc(a.names[i-1])}</span>
+      <span><b>${esc(a.results[a.assign[i-1] - 1])}</b></span><span></span></div>`;
+  }
+  return h;
+}
+
+function renderAmidaHost(){
+  const on = room.mode === "amida";
+  $("amidaPrep").classList.toggle("hide", !(on && room.phase === "idle"));
+  $("amidaLive").classList.toggle("hide", !(on && room.phase !== "idle"));
+  if(!on) return;
+  if(room.phase === "idle"){ $("amidaN").textContent = players.length; return; }
+  if(!amida || !amida.names.length) return;
+  const done = amida.revealed >= amida.names.length;
+  $("amidaStat").textContent = `${amida.revealed} / ${amida.names.length} 人 発表ずみ`;
+  renderAmidaCanvas($("amidaCanvas"), amida);
+  $("amidaList").innerHTML = amidaListHtml(amida);
+  $("amidaNext").classList.toggle("hide", done);
+  $("amidaAll").classList.toggle("hide", done);
+}
+
+function renderAmidaGuest(body){
+  if(!amida || !amida.names.length || room.phase === "idle"){
+    body.innerHTML = `<div class="card"><h2>あみだくじ</h2>
+      <p class="muted">司会が準備しています。少しお待ちください。</p></div>`;
+    return;
+  }
+  body.innerHTML = `<div class="card">
+    <div class="row"><h2 class="grow">あみだくじ</h2>
+      <span class="pill">${amida.revealed} / ${amida.names.length} 人</span></div>
+    <canvas id="gAmida"></canvas>
+    <div id="gAmidaList"></div></div>`;
+  renderAmidaCanvas($("gAmida"), amida);
+  $("gAmidaList").innerHTML = amidaListHtml(amida);
+}
+
+$("amidaStart").onclick = () => {
+  const res = $("amidaResults").value.split("\n").map(s => s.trim()).filter(s => s);
+  if(!res.length){ showErr("結果を1つ以上入れてください"); return; }
+  hostRpc("host_amida_start", { p_results: res });
+};
+$("amidaNext").onclick = () => hostRpc("host_amida_next");
+$("amidaAll").onclick  = () => hostRpc("host_amida_all");
+$("amidaRedo").onclick = () => {
+  if(confirm("あみだくじを作り直しますか？")) hostRpc("host_set_phase", { p_phase:"idle" });
+};
 
 boot();
 </script>
