@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>勉強会ライブ</title>
+<style>
+  :root{
+    --bg:#f4f6fb; --card:#fff; --ink:#1b2333; --sub:#5c6880;
+    --line:#dde3ef; --main:#2f6df6; --accent:#ff7a3d; --ok:#17a673; --ng:#d9484f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI",sans-serif;
+       line-height:1.6}
+  .wrap{max-width:1100px;margin:0 auto;padding:16px}
+  .wrap.phone{max-width:560px}
+  h1{font-size:20px;margin:0}
+  h2{font-size:17px;margin:0 0 10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        padding:16px;margin-bottom:14px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .grow{flex:1 1 auto}
+  button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);
+         background:#fff;padding:10px 14px}
+  button:hover{border-color:var(--main)}
+  button.primary{background:var(--main);border-color:var(--main);color:#fff;font-weight:700}
+  button.warn{background:#fff;border-color:var(--ng);color:var(--ng)}
+  button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input,textarea{font:inherit;padding:10px;border:1px solid var(--line);
+                 border-radius:10px;background:#fff;width:100%}
+  label{font-size:13px;color:var(--sub)}
+  .muted{color:var(--sub);font-size:13px}
+  .pill{display:inline-block;background:#eef2fb;border-radius:999px;
+        padding:4px 10px;margin:0 6px 6px 0;font-size:14px}
+  .pill button{border:none;background:transparent;padding:0 0 0 6px;color:var(--sub)}
+  .lamp{width:10px;height:10px;border-radius:50%;background:#bbb;display:inline-block}
+  .lamp.live{background:var(--ok)}
+  .bar{margin-bottom:12px}
+  .bar .lab{display:flex;justify-content:space-between;font-weight:700;margin-bottom:4px}
+  .bar .track{background:#eef2fb;border-radius:8px;height:30px;overflow:hidden}
+  .bar .fill{height:100%;background:linear-gradient(90deg,var(--main),#6f9bff);
+             width:0;transition:width .5s ease}
+  .bar.lead .fill{background:linear-gradient(90deg,var(--accent),#ffa877)}
+  .big{font-size:26px;font-weight:800}
+  .choice{display:block;width:100%;text-align:left;padding:14px;margin-bottom:10px;
+          border:2px solid var(--line);border-radius:12px;background:#fff}
+  .choice.sel{border-color:var(--main);background:#eef3ff}
+  .choice .t{font-size:18px;font-weight:700}
+  .choice .d{font-size:13px;color:var(--sub)}
+  .err{background:#fff2f2;border:1px solid #f3c9cb;color:#9a2b30;
+       padding:10px;border-radius:10px;margin-bottom:12px;display:none;font-size:14px}
+  .hide{display:none!important}
+  #qr{display:inline-block;background:#fff;padding:8px;border-radius:10px}
+  .url{font-family:monospace;font-size:13px;word-break:break-all;background:#f6f8fd;
+       padding:8px;border-radius:8px;border:1px solid var(--line)}
+  .optrow{display:grid;grid-template-columns:1.1fr 1.4fr 1.4fr auto;gap:8px;margin-bottom:8px}
+  @media(max-width:700px){.optrow{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+
+<!-- ===================== 設定ここだけ ===================== -->
+<script>
+  // ★ Supabaseの画面「Project Settings → API Keys」からコピーして貼ってください
+  const SUPABASE_URL = "https://olptbnotzwoyzbafsyjg.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_SjkyIFa-pSz9XQqutAdJBg_lZ3RO1HK";
+</script>
+<!-- ======================================================= -->
+
+<div class="wrap" id="wrap">
+  <div class="err" id="err"></div>
+
+  <div class="card hide" id="needSetup">
+    <h2>設定がまだです</h2>
+    <p class="muted">index.html の上のほうにある <b>SUPABASE_URL</b> と <b>SUPABASE_KEY</b> に、
+      Supabaseのプロジェクトの値を貼ってください。</p>
+  </div>
+
+  <!-- ========== 司会画面 ========== -->
+  <div id="host" class="hide">
+    <div class="card hide" id="hostLogin">
+      <h2>司会として入る</h2>
+      <p class="muted">SQLに書いた「あいことば」を入れてください。この端末に記憶します。</p>
+      <div class="row">
+        <input id="tokenInput" type="password" class="grow" placeholder="あいことば">
+        <button class="primary" id="tokenBtn">入る</button>
+      </div>
+    </div>
+
+    <div id="hostMain" class="hide">
+      <div class="card">
+        <div class="row">
+          <h1 class="grow">勉強会ライブ（司会画面）</h1>
+          <span class="muted"><span class="lamp" id="lamp"></span> <span id="connText">接続中…</span></span>
+          <button class="warn" id="resetAll">全データをリセット</button>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <span class="muted">モード：</span>
+          <button data-mode="wait">待機</button>
+          <button data-mode="poll">1 投票</button>
+          <button data-mode="quiz">2 早押しクイズ</button>
+          <button data-mode="amida">3 あみだくじ</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="align-items:flex-start">
+          <div>
+            <h2>スマホで読み込んで参加</h2>
+            <div id="qr"></div>
+          </div>
+          <div class="grow">
+            <div class="url" id="joinUrl"></div>
+            <p class="muted">参加者はこのURLを開いてニックネームを入れるだけです。</p>
+            <h2 style="margin-top:14px">参加者 <span id="pCount">0</span>人</h2>
+            <div id="playerList" class="muted">まだ誰も参加していません</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="pollSetup">
+        <h2>モード1：投票のお題をつくる</h2>
+        <label>お題</label>
+        <input id="pollTitle" placeholder="例）忘年会のお店はどこにする？">
+        <p class="muted" style="margin:12px 0 6px">選択肢（説明とお店のURLは省略してもOK）</p>
+        <div id="optRows"></div>
+        <div class="row">
+          <button id="addOpt">＋ 選択肢を追加</button>
+          <div class="grow"></div>
+          <button class="primary" id="startPoll">この内容で投票を開始</button>
+        </div>
+        <p class="muted">※ 開始すると前の票は消えます。</p>
+      </div>
+
+      <div class="card hide" id="pollLive">
+        <div class="row">
+          <h2 class="grow" id="liveTitle"></h2>
+          <span class="pill" id="roundPill"></span>
+          <span class="pill" id="statusPill"></span>
+        </div>
+        <div id="bars"></div>
+        <div class="row" style="margin-top:12px">
+          <span class="muted" id="voteCount"></span>
+          <div class="grow"></div>
+          <button id="btnClose">投票を締め切る</button>
+          <button id="btnOpen" class="hide">投票を再開する</button>
+          <button class="primary" id="btnRunoff">上位2つで決選投票</button>
+          <button id="btnEdit">お題を作り直す</button>
+        </div>
+      </div>
+
+      <div class="card hide" id="hostTodo">
+        <h2 id="todoTitle"></h2>
+        <p class="muted">このモードはこのあと作ります。</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== 参加者画面 ========== -->
+  <div id="guest" class="hide">
+    <div class="card" id="joinBox">
+      <h1>勉強会ライブ</h1>
+      <p class="muted">ニックネームを入れて参加してください（本名でなくてOK）。</p>
+      <div class="row">
+        <input id="nick" class="grow" maxlength="20" placeholder="ニックネーム">
+        <button class="primary" id="joinBtn">参加する</button>
+      </div>
+    </div>
+
+    <div id="guestMain" class="hide">
+      <div class="card">
+        <div class="row">
+          <div class="grow"><b id="myName"></b> として参加中</div>
+          <span class="muted"><span class="lamp" id="lamp2"></span></span>
+        </div>
+      </div>
+      <div id="guestBody"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+/* ============================================================
+   勉強会ライブアプリ
+   - 1ファイル完結。?host を付けたら司会画面、付けなければ参加者画面
+   - データはすべてSupabase。書き込みは関数(RPC)経由だけ
+   ============================================================ */
+
+const IS_HOST = new URLSearchParams(location.search).has("host");
+const $  = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const LS_PLAYER = "ev_player";
+const LS_TOKEN  = "ev_host_token";
+
+let db = null;
+let room = null, players = [], options = [], votes = [];
+let me = null;        // 参加者 {id, nickname}
+let hostToken = "";
+
+/* ---------- エラー表示 ---------- */
+function showErr(msg){
+  $("err").textContent = msg;
+  $("err").style.display = "block";
+  setTimeout(() => { $("err").style.display = "none"; }, 6000);
+}
+
+/* ---------- 起動 ---------- */
+function boot(){
+  if(!SUPABASE_URL || !SUPABASE_KEY){
+    $("needSetup").classList.remove("hide");
+    return;
+  }
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  if(IS_HOST){
+    $("host").classList.remove("hide");
+    hostToken = localStorage.getItem(LS_TOKEN) || "";
+    if(hostToken){ startHost(); } else { $("hostLogin").classList.remove("hide"); }
+  }else{
+    $("wrap").classList.add("phone");
+    $("guest").classList.remove("hide");
+    try{ me = JSON.parse(localStorage.getItem(LS_PLAYER) || "null"); }catch(e){ me = null; }
+    if(me){ $("joinBox").classList.add("hide"); $("guestMain").classList.remove("hide");
+            $("myName").textContent = me.nickname; }
+    listen(); refresh();
+  }
+}
+
+/* ---------- 司会ログイン ---------- */
+$("tokenBtn").onclick = async () => {
+  const t = $("tokenInput").value.trim();
+  if(!t) return;
+  const { error } = await db.rpc("host_set_phase", { p_token: t, p_phase: "idle" });
+  if(error){ showErr("あいことばが違うようです（" + error.message + "）"); return; }
+  hostToken = t;
+  localStorage.setItem(LS_TOKEN, t);
+  $("hostLogin").classList.add("hide");
+  startHost();
+};
+
+function startHost(){
+  $("hostMain").classList.remove("hide");
+  const url = location.origin + location.pathname;
+  $("joinUrl").textContent = url;
+  try{ new QRCode($("qr"), { text:url, width:200, height:200 }); }
+  catch(e){ $("qr").textContent = "QRを作れませんでした"; }
+  addOptRow(); addOptRow(); addOptRow();
+  listen(); refresh();
+}
+
+/* ---------- Supabaseを呼ぶ ---------- */
+async function rpc(name, args){
+  const { data, error } = await db.rpc(name, args);
+  if(error){ showErr(error.message); throw error; }
+  return data;
+}
+const hostRpc = (name, args={}) => rpc(name, Object.assign({ p_token: hostToken }, args));
+
+/* ---------- リアルタイム購読 ---------- */
+let timer = null;
+function listen(){
+  db.channel("live")
+    .on("postgres_changes", { event:"*", schema:"public", table:"rooms"      }, queue)
+    .on("postgres_changes", { event:"*", schema:"public", table:"players"    }, queue)
+    .on("postgres_changes", { event:"*", schema:"public", table:"poll_votes" }, queue)
+    .subscribe((status) => {
+      const live = status === "SUBSCRIBED";
+      ["lamp","lamp2"].forEach(id => { if($(id)) $(id).classList.toggle("live", live); });
+      if($("connText")) $("connText").textContent = live ? "つながっています" : status;
+      if(live) refresh();
+    });
+}
+// 通知が来たら少し待ってから全部読み直す（連続で来てもまとめて1回）
+function queue(){ clearTimeout(timer); timer = setTimeout(refresh, 120); }
+
+async function refresh(){
+  const [r, p, o, v] = await Promise.all([
+    db.from("rooms").select("*").eq("id",1).maybeSingle(),
+    db.from("players").select("*").order("created_at",{ascending:true}),
+    db.from("poll_options").select("*").order("sort_order",{ascending:true}),
+    db.from("poll_votes").select("*")
+  ]);
+  if(r.error){ showErr("読み込みに失敗：" + r.error.message); return; }
+  room    = r.data;
+  players = p.data || [];
+  options = o.data || [];
+  votes   = v.data || [];
+  if(!room){ showErr("roomsの1行目がありません。SQLを実行しましたか？"); return; }
+  render();
+}
+
+/* ---------- 画面を描く ---------- */
+function render(){ IS_HOST ? renderHost() : renderGuest(); }
+
+function curOptions(){ return options.filter(o => o.round === room.poll_round); }
+function countFor(optId){ return votes.filter(v => v.round === room.poll_round && v.option_id === optId).length; }
+
+function renderHost(){
+  // モードボタン
+  document.querySelectorAll("#hostMain [data-mode]").forEach(b =>
+    b.classList.toggle("on", b.dataset.mode === room.mode));
+
+  // 参加者
+  $("pCount").textContent = players.length;
+  $("playerList").innerHTML = players.length
+    ? players.map(p => `<span class="pill">${esc(p.nickname)}<button data-del="${p.id}" title="消す">×</button></span>`).join("")
+    : '<span class="muted">まだ誰も参加していません</span>';
+  document.querySelectorAll("#playerList [data-del]").forEach(b =>
+    b.onclick = () => hostRpc("host_remove_player", { p_player_id: Number(b.dataset.del) }));
+
+  const inPoll = room.mode === "poll";
+  const hasOpts = curOptions().length > 0;
+  $("pollSetup").classList.toggle("hide", !(room.mode === "wait" || (inPoll && !hasOpts)));
+  $("pollLive").classList.toggle("hide",  !(inPoll && hasOpts));
+  $("hostTodo").classList.toggle("hide", !(room.mode === "quiz" || room.mode === "amida"));
+  if(room.mode === "quiz")  $("todoTitle").textContent = "モード2：早押しクイズ";
+  if(room.mode === "amida") $("todoTitle").textContent = "モード3：あみだくじ";
+
+  if(inPoll && hasOpts){
+    const opts = curOptions();
+    const counts = opts.map(o => countFor(o.id));
+    const max = Math.max(1, ...counts);
+    const top = Math.max(...counts);
+    $("liveTitle").textContent = room.poll_title || "（お題なし）";
+    $("roundPill").textContent = room.poll_round >= 2 ? "決選投票" : "本投票";
+    $("statusPill").textContent = room.phase === "open" ? "受付中" : "締め切り";
+    $("bars").innerHTML = opts.map((o,i) => `
+      <div class="bar ${counts[i] === top && top > 0 ? "lead" : ""}">
+        <div class="lab"><span>${esc(o.label)}</span><span>${counts[i]}票</span></div>
+        <div class="track"><div class="fill" style="width:${counts[i]/max*100}%"></div></div>
+        ${o.description ? `<div class="muted">${esc(o.description)}</div>` : ""}
+      </div>`).join("");
+    const total = counts.reduce((a,b) => a+b, 0);
+    $("voteCount").textContent = `${total} / ${players.length} 人が投票`;
+    $("btnClose").classList.toggle("hide", room.phase !== "open");
+    $("btnOpen").classList.toggle("hide",  room.phase === "open");
+  }
+}
+
+function renderGuest(){
+  // リセット後などで自分の登録が消えていたら、入り直してもらう
+  if(me && !players.some(p => p.id === me.id)){
+    localStorage.removeItem(LS_PLAYER); me = null;
+    $("guestMain").classList.add("hide");
+    $("joinBox").classList.remove("hide");
+    showErr("司会がリセットしました。もう一度参加してください。");
+    return;
+  }
+  if(!me) return;
+  const body = $("guestBody");
+
+  if(room.mode === "poll" && curOptions().length){
+    const mine = votes.find(v => v.player_id === me.id && v.round === room.poll_round);
+    const open = room.phase === "open";
+    body.innerHTML = `
+      <div class="card">
+        <div class="muted">${room.poll_round >= 2 ? "決選投票" : "投票"}${open ? "" : "（締め切りました）"}</div>
+        <h2>${esc(room.poll_title)}</h2>
+        ${curOptions().map(o => `
+          <button class="choice ${mine && mine.option_id === o.id ? "sel" : ""}"
+                  data-opt="${o.id}" ${open ? "" : "disabled"}>
+            <div class="t">${esc(o.label)}${mine && mine.option_id === o.id ? " ✔" : ""}</div>
+            ${o.description ? `<div class="d">${esc(o.description)}</div>` : ""}
+          </button>
+          ${o.url ? `<div class="d" style="margin:-4px 0 12px 16px"><a href="${esc(o.url)}" target="_blank" rel="noopener">お店の情報を見る ↗</a></div>` : ""}
+          `).join("")}
+        <p class="muted">${open ? "押し直せば変更できます。" : "ありがとうございました。"}</p>
+      </div>`;
+    body.querySelectorAll("[data-opt]").forEach(b => b.onclick = (ev) => {
+      if(ev.target.tagName === "A") return;      // リンクを押したときは投票しない
+      rpc("cast_vote", { p_player_id: me.id, p_option_id: Number(b.dataset.opt) });
+    });
+  }else if(room.mode === "quiz" || room.mode === "amida"){
+    body.innerHTML = `<div class="card"><h2>準備中</h2>
+      <p class="muted">このモードはこのあと作ります。</p></div>`;
+  }else{
+    body.innerHTML = `<div class="card"><h2>待機中</h2>
+      <p class="muted">司会の合図を待っています。この画面は開いたままにしてください。</p>
+      <p class="muted">いま ${players.length} 人が参加中です。</p></div>`;
+  }
+}
+
+/* ---------- 参加者の操作 ---------- */
+$("joinBtn").onclick = async () => {
+  const nick = $("nick").value.trim();
+  if(!nick){ showErr("ニックネームを入れてください"); return; }
+  try{
+    const id = await rpc("join_room", { p_nickname: nick });
+    me = { id: Number(id), nickname: nick };
+    localStorage.setItem(LS_PLAYER, JSON.stringify(me));
+    $("joinBox").classList.add("hide");
+    $("guestMain").classList.remove("hide");
+    $("myName").textContent = nick;
+    refresh();
+  }catch(e){ /* showErrで表示済み */ }
+};
+$("nick").addEventListener("keydown", e => { if(e.key === "Enter") $("joinBtn").click(); });
+
+/* ---------- 司会の操作 ---------- */
+function addOptRow(label="", desc="", url=""){
+  const div = document.createElement("div");
+  div.className = "optrow";
+  div.innerHTML = `
+    <input placeholder="選択肢（例：居酒屋あおい）" value="${esc(label)}">
+    <input placeholder="説明（例：駅から3分・個室あり）" value="${esc(desc)}">
+    <input placeholder="URL（省略可）" value="${esc(url)}">
+    <button title="この行を消す">×</button>`;
+  div.querySelector("button").onclick = () => div.remove();
+  $("optRows").appendChild(div);
+}
+$("addOpt").onclick = () => addOptRow();
+
+$("startPoll").onclick = async () => {
+  const rows = [...$("optRows").querySelectorAll(".optrow")].map(r => {
+    const i = r.querySelectorAll("input");
+    return { label:i[0].value.trim(), description:i[1].value.trim(), url:i[2].value.trim() };
+  }).filter(o => o.label);
+  if(rows.length < 2){ showErr("選択肢を2つ以上入れてください"); return; }
+  await hostRpc("host_set_poll", { p_title: $("pollTitle").value.trim(), p_options: rows });
+};
+
+$("btnClose").onclick  = () => hostRpc("host_set_phase", { p_phase:"closed" });
+$("btnOpen").onclick   = () => hostRpc("host_set_phase", { p_phase:"open" });
+$("btnRunoff").onclick = () => {
+  if(confirm("いまの上位2つで決選投票を始めます。よろしいですか？"))
+    hostRpc("host_poll_runoff");
+};
+$("btnEdit").onclick = () => {
+  if(confirm("いまのお題と票を消して、作り直しますか？")) hostRpc("host_clear_poll");
+};
+document.querySelectorAll("#hostMain [data-mode]").forEach(b =>
+  b.onclick = () => hostRpc("host_set_mode", { p_mode: b.dataset.mode }));
+$("resetAll").onclick = () => {
+  if(confirm("参加者・票・点数をすべて消します。本番前の掃除用です。よろしいですか？"))
+    hostRpc("host_reset_all");
+};
+
+boot();
+</script>
+</body>
+</html>
